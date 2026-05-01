@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FUSE.IO — Chain Reaction Battle</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<style>
+/* ──────────────────────────────────────────
+   BASE
+────────────────────────────────────────── */
+:root {
+  --bg:   #03030a;
+  --surf: #07070f;
+  --bdr:  #0f0f1e;
+  --txt:  #445577;
+  --c1:   #00f5ff;   /* player 1 cyan  */
+  --c2:   #ff2d88;   /* player 2 pink  */
+  --wh:   #d0deff;
+}
+*, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+html, body { width:100%; height:100%; overflow:hidden; background:var(--bg); }
+body {
+  display:flex; align-items:center; justify-content:center;
+  font-family:'Share Tech Mono', monospace; color:var(--txt);
+}
+/* scanlines */
+body::after {
+  content:''; position:fixed; inset:0; pointer-events:none; z-index:9999;
+  background: repeating-linear-gradient(0deg,
+    transparent, transparent 3px,
+    rgba(0,0,0,.05) 3px, rgba(0,0,0,.05) 4px);
+}
+
+/* ──────────────────────────────────────────
+   SCREENS
+────────────────────────────────────────── */
+.screen { display:none; flex-direction:column; align-items:center; animation:fadeUp .4s ease; }
+.screen.on { display:flex; }
+@keyframes fadeUp { from { opacity:0; transform:translateY(12px); } }
+
+/* ──────────────────────────────────────────
+   SHARED COMPONENTS
+────────────────────────────────────────── */
+.logo {
+  font-family:'Orbitron',monospace; font-size:80px; font-weight:900;
+  letter-spacing:14px; color:var(--c1); line-height:1;
+  text-shadow: 0 0 50px var(--c1), 0 0 100px #00f5ff1a;
+  animation: lgp 3.5s ease-in-out infinite;
+}
+@keyframes lgp { 50% { text-shadow: 0 0 80px var(--c1), 0 0 160px #00f5ff33; } }
+.logo-sub { font-size:10px; letter-spacing:9px; color:#0d1828; text-align:center; margin-top:9px; }
+
+.card {
+  background:var(--surf); border:1px solid var(--bdr);
+  padding:28px 30px; display:flex; flex-direction:column; gap:14px;
+  min-width:340px;
+}
+.lbl { font-size:9px; letter-spacing:5px; color:#0d1828; text-transform:uppercase; }
+.sep {
+  display:flex; align-items:center; gap:10px;
+  font-size:9px; letter-spacing:4px; color:#0d1828;
+}
+.sep::before, .sep::after { content:''; flex:1; height:1px; background:var(--bdr); }
+.err { font-size:9px; letter-spacing:2px; color:#ff4455; min-height:13px; text-align:center; }
+
+/* inputs */
+input[type=text], input[type=password] {
+  background:transparent; border:none;
+  border-bottom:1px solid #111828; color:var(--wh);
+  font-family:'Share Tech Mono',monospace; font-size:16px;
+  letter-spacing:3px; padding:8px 4px; outline:none; width:100%;
+  caret-color:var(--c1); text-transform:uppercase; transition:border-color .3s;
+}
+input::placeholder { color:#0d1828; text-transform:none; letter-spacing:1px; }
+input:focus { border-color:var(--c1); }
+
+/* buttons */
+.btn {
+  position:relative; overflow:hidden; background:transparent;
+  font-family:'Orbitron',monospace; font-size:11px; font-weight:700;
+  letter-spacing:6px; padding:13px 28px; cursor:pointer;
+  text-transform:uppercase; transition:color .25s; width:100%; border:1px solid;
+}
+.btn span { position:relative; z-index:1; }
+.btn::before {
+  content:''; position:absolute; inset:0;
+  transform:translateX(-100%); transition:transform .25s;
+}
+.btn:hover::before { transform:translateX(0); }
+.btn-c { border-color:var(--c1); color:var(--c1); }
+.btn-c::before { background:var(--c1); }
+.btn-c:hover span { color:var(--bg); }
+.btn-p { border-color:var(--c2); color:var(--c2); }
+.btn-p::before { background:var(--c2); }
+.btn-p:hover span { color:var(--bg); }
+.btn-w { border-color:var(--wh); color:var(--wh); }
+.btn-w::before { background:var(--wh); }
+.btn-w:hover span { color:var(--bg); }
+
+/* ──────────────────────────────────────────
+   SETUP SCREEN
+────────────────────────────────────────── */
+#setup { gap:36px; }
+.setup-note {
+  font-size:10px; letter-spacing:.5px; line-height:2;
+  text-align:center; max-width:320px; color:#1a2840;
+}
+.setup-note a { color:var(--c1); text-decoration:none; }
+.setup-note a:hover { text-decoration:underline; }
+.setup-note code { color:#334466; font-family:'Share Tech Mono',monospace; }
+
+/* ──────────────────────────────────────────
+   MENU SCREEN
+────────────────────────────────────────── */
+#menu { gap:32px; }
+
+/* ──────────────────────────────────────────
+   LOBBY SCREEN
+────────────────────────────────────────── */
+#lobby { gap:26px; }
+.code-box {
+  text-align:center; cursor:pointer;
+  border:1px solid var(--c1); padding:16px 36px;
+  transition:background .2s;
+}
+.code-box:hover { background:#00f5ff08; }
+.code-big {
+  font-family:'Orbitron',monospace; font-size:46px; font-weight:900;
+  letter-spacing:12px; color:var(--c1);
+  text-shadow:0 0 24px var(--c1);
+}
+.code-hint { font-size:9px; letter-spacing:3px; color:#1a3344; margin-top:6px; }
+.waiting-row { display:flex; align-items:center; gap:12px; }
+.pulse-dot {
+  width:8px; height:8px; border-radius:50%;
+  animation:pdot 1.2s ease-in-out infinite;
+}
+@keyframes pdot { 0%,100%{opacity:.2;transform:scale(.8)} 50%{opacity:1;transform:scale(1.3)} }
+.waiting-txt { font-size:11px; letter-spacing:3px; color:#1a3344; }
+
+/* ──────────────────────────────────────────
+   GAME SCREEN
+────────────────────────────────────────── */
+#game { gap:0; }
+.g-hud {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:10px 18px; height:58px;
+  background:var(--surf); border-bottom:1px solid var(--bdr);
+}
+.pc { display:flex; flex-direction:column; gap:3px; min-width:130px; }
+.pc.right { align-items:flex-end; }
+.pc-name { font-size:13px; font-weight:700; letter-spacing:2px; }
+.pc-count { font-size:9px; letter-spacing:2px; color:#1a2840; }
+.turn-box { display:flex; flex-direction:column; align-items:center; gap:4px; }
+.turn-lbl { font-size:8px; letter-spacing:5px; color:#0d1828; }
+.turn-name {
+  font-family:'Orbitron',monospace; font-size:14px; font-weight:700;
+  letter-spacing:3px; transition:color .4s;
+}
+#gameCanvas { display:block; cursor:crosshair; }
+.g-foot {
+  font-size:9px; letter-spacing:2px; color:#0d1828;
+  padding:7px 16px; text-align:center;
+  background:var(--surf); border-top:1px solid var(--bdr);
+}
+
+/* ──────────────────────────────────────────
+   GAMEOVER SCREEN
+────────────────────────────────────────── */
+#gameover { gap:36px; text-align:center; }
+.go-eye { font-size:9px; letter-spacing:10px; color:#0d1828; }
+.go-title {
+  font-family:'Orbitron',monospace; font-size:62px; font-weight:900;
+  letter-spacing:8px; line-height:1;
+}
+.go-winner {
+  font-family:'Orbitron',monospace; font-size:18px; font-weight:700;
+  letter-spacing:6px; margin-top:8px;
+}
+.go-btns { display:flex; flex-direction:column; gap:10px; min-width:280px; }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════
+     SETUP
+══════════════════════════════════════ -->
+<div id="setup" class="screen on">
+  <div>
+    <div class="logo">FUSE</div>
+    <div class="logo-sub">Chain Reaction · Real-time PvP</div>
+  </div>
+  <div class="card">
+    <div class="lbl">Ably API Key 입력</div>
+    <input type="password" id="ablyKeyInput" placeholder="xxxx.xxxxx:xxxxxxxxxxxxxxxxxx"/>
+    <div class="setup-note">
+      무료 키 발급 → <a href="https://ably.com" target="_blank">ably.com</a> 회원가입<br>
+      Dashboard → API Keys → Root Key 복사<br>
+      형식: <code>xXxxxx.XXXXX:xxxxxxxxxxxxxxxxxxxxxxxx</code>
+    </div>
+    <div class="err" id="setupErr"></div>
+    <button class="btn btn-c" onclick="connectAbly()"><span>CONNECT</span></button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════
+     MENU
+══════════════════════════════════════ -->
+<div id="menu" class="screen">
+  <div>
+    <div class="logo">FUSE</div>
+    <div class="logo-sub">Chain Reaction · Real-time PvP</div>
+  </div>
+  <div class="card">
+    <div class="lbl">Commander Name</div>
+    <input type="text" id="nameInput" placeholder="Enter your name" maxlength="12"/>
+    <div class="err" id="menuErr"></div>
+    <button class="btn btn-c" onclick="createRoom()"><span>CREATE ROOM</span></button>
+    <div class="sep">OR JOIN</div>
+    <div class="lbl">Room Code</div>
+    <input type="text" id="codeInput" placeholder="Enter 4-letter code" maxlength="4"/>
+    <button class="btn btn-p" onclick="joinRoom()"><span>JOIN ROOM</span></button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════
+     LOBBY
+══════════════════════════════════════ -->
+<div id="lobby" class="screen">
+  <div>
+    <div class="logo">FUSE</div>
+    <div class="logo-sub">Chain Reaction · Real-time PvP</div>
+  </div>
+  <div class="card" id="lobbyCard" style="align-items:center;gap:22px;"></div>
+  <button class="btn btn-w" style="max-width:200px;" onclick="leaveRoom()"><span>← BACK</span></button>
+</div>
+
+<!-- ══════════════════════════════════════
+     GAME
+══════════════════════════════════════ -->
+<div id="game" class="screen">
+  <div class="g-hud">
+    <div class="pc">
+      <div class="pc-name" id="p1name" style="color:var(--c1)">PLAYER 1</div>
+      <div class="pc-count" id="p1orbs">0 orbs</div>
+    </div>
+    <div class="turn-box">
+      <div class="turn-lbl">TURN</div>
+      <div class="turn-name" id="turnName">—</div>
+    </div>
+    <div class="pc right">
+      <div class="pc-name" id="p2name" style="color:var(--c2)">PLAYER 2</div>
+      <div class="pc-count" id="p2orbs">0 orbs</div>
+    </div>
+  </div>
+  <canvas id="gameCanvas"></canvas>
+  <div class="g-foot" id="gFoot">Connecting...</div>
+</div>
+
+<!-- ══════════════════════════════════════
+     GAMEOVER
+══════════════════════════════════════ -->
+<div id="gameover" class="screen">
+  <div class="go-eye">CHAIN REACTION COMPLETE</div>
+  <div>
+    <div class="go-title" id="goTitle">VICTORY</div>
+    <div class="go-winner" id="goWinner"></div>
+  </div>
+  <div class="go-btns">
+    <button class="btn btn-c" onclick="requestRematch()"><span>REMATCH</span></button>
+    <button class="btn btn-w" onclick="goMenu()"><span>MENU</span></button>
+  </div>
+</div>
+
+<!-- Ably SDK v1 (stable) -->
+<script src="https://cdn.ably.com/lib/ably.min-1.js"></script>
+<script>
+/* ═══════════════════════════════════════════════
+   CONSTANTS
+═══════════════════════════════════════════════ */
+const GS  = 9;      // 9×9 grid
+const CS  = 62;     // cell size px
+const CW  = GS * CS;
+const ANIM_DUR = 260; // ms per chain wave
+const COL = { 1:'#00f5ff', 2:'#ff2d88', null:null };
+
+/* ═══════════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════════ */
+let ably = null, ch = null;
+let myPid = null, roomCode = null, isHost = false;
+let pNames = { 1:'P1', 2:'P2' };
+let grid = [], turn = 1, phase = 'idle';
+let moveQueue = [], doingMove = false;
+let explCells = [], explProg = 0;
+let canvas, ctx;
+
+/* ═══════════════════════════════════════════════
+   UTILS
+═══════════════════════════════════════════════ */
+function show(id) {
+  ['setup','menu','lobby','game','gameover'].forEach(s => {
+    document.getElementById(s).classList.toggle('on', s === id);
+  });
+}
+function hexA(h, a) {
+  const r=parseInt(h.slice(1,3),16), g=parseInt(h.slice(3,5),16), b=parseInt(h.slice(5,7),16);
+  return `rgba(${r},${g},${b},${a})`;
+}
+function genCode() {
+  return Array.from({length:4}, () =>
+    'ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.floor(Math.random()*24)]
+  ).join('');
+}
+
+/* ═══════════════════════════════════════════════
+   ABLY CONNECTION
+═══════════════════════════════════════════════ */
+function connectAbly() {
+  const key = document.getElementById('ablyKeyInput').value.trim();
+  if (!key.includes(':')) {
+    document.getElementById('setupErr').textContent = 'INVALID KEY FORMAT';
+    return;
+  }
+  if (typeof Ably === 'undefined') {
+    document.getElementById('setupErr').textContent = 'SDK LOAD FAILED — CHECK NETWORK';
+    return;
+  }
+  document.getElementById('setupErr').textContent = 'CONNECTING...';
+  try {
+    if (ably) { try { ably.close(); } catch(e){} }
+    ably = new Ably.Realtime({ key });
+    const timeout = setTimeout(() => {
+      document.getElementById('setupErr').textContent = 'TIMEOUT — CHECK KEY OR NETWORK';
+    }, 8000);
+    ably.connection.on('connected', () => {
+      clearTimeout(timeout);
+      sessionStorage.setItem('ablyKey', key);
+      document.getElementById('setupErr').textContent = '';
+      show('menu');
+    });
+    ably.connection.on('failed', () => {
+      clearTimeout(timeout);
+      document.getElementById('setupErr').textContent = 'AUTH FAILED — KEY가 잘못됐어';
+    });
+    ably.connection.on('disconnected', () => {
+      console.warn('Ably disconnected');
+    });
+  } catch(e) {
+    document.getElementById('setupErr').textContent = 'ERROR: ' + e.message;
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   ROOM MANAGEMENT
+═══════════════════════════════════════════════ */
+function getName() {
+  return (document.getElementById('nameInput').value.trim().toUpperCase() || 'PLAYER');
+}
+
+function createRoom() {
+  const name = getName();
+  pNames[1] = name;
+  roomCode = genCode();
+  isHost = true;
+  subscribeChannel(roomCode);
+
+  document.getElementById('lobbyCard').innerHTML = `
+    <div class="code-box" onclick="copyCode()">
+      <div style="font-size:9px;letter-spacing:5px;color:#1a3344;margin-bottom:8px;">ROOM CODE</div>
+      <div class="code-big" id="codeBig">${roomCode}</div>
+      <div class="code-hint">CLICK TO COPY · SHARE WITH OPPONENT</div>
+    </div>
+    <div class="waiting-row">
+      <div class="pulse-dot" style="background:var(--c1)"></div>
+      <div class="waiting-txt">Waiting for opponent...</div>
+    </div>`;
+  show('lobby');
+}
+
+function joinRoom() {
+  const name = getName();
+  const code = document.getElementById('codeInput').value.trim().toUpperCase();
+  if (code.length !== 4) {
+    document.getElementById('menuErr').textContent = 'ENTER 4-LETTER CODE';
+    return;
+  }
+  document.getElementById('menuErr').textContent = '';
+  pNames[2] = name;
+  roomCode = code;
+  isHost = false;
+  subscribeChannel(code);
+  ch.publish('join', { name });
+
+  document.getElementById('lobbyCard').innerHTML = `
+    <div class="waiting-row">
+      <div class="pulse-dot" style="background:var(--c2)"></div>
+      <div class="waiting-txt">Joining ${code}...</div>
+    </div>`;
+  show('lobby');
+}
+
+function leaveRoom() {
+  if (ch) { try { ch.detach(); } catch(e){} ch = null; }
+  show('menu');
+}
+
+function copyCode() {
+  navigator.clipboard.writeText(roomCode).catch(()=>{});
+  const el = document.getElementById('codeBig');
+  if (el) { el.style.color='#fff'; setTimeout(()=>el.style.color='var(--c1)', 500); }
+}
+
+/* ═══════════════════════════════════════════════
+   ABLY CHANNEL + MESSAGES
+═══════════════════════════════════════════════ */
+function subscribeChannel(code) {
+  if (ch) ch.detach().catch(()=>{});
+  ch = ably.channels.get(`fuseio-${code}`);
+
+  ch.subscribe('join', msg => {
+    if (!isHost) return;
+    pNames[2] = msg.data.name;
+    ch.publish('start', { p1: pNames[1], p2: pNames[2] });
+  });
+
+  ch.subscribe('start', msg => {
+    pNames[1] = msg.data.p1;
+    pNames[2] = msg.data.p2;
+    myPid = isHost ? 1 : 2;
+    initGame();
+    show('game');
+  });
+
+  ch.subscribe('move', msg => {
+    if (phase !== 'playing') return;
+    const { x, y, pid } = msg.data;
+    enqueueMove(x, y, pid);
+  });
+
+  ch.subscribe('rematch', () => {
+    initGame();
+    show('game');
+  });
+}
+
+/* ═══════════════════════════════════════════════
+   GAME INIT
+═══════════════════════════════════════════════ */
+function initGame() {
+  grid = Array.from({length:GS}, (_, y) =>
+    Array.from({length:GS}, (_, x) => ({ count:0, owner:null }))
+  );
+  turn = 1; phase = 'playing';
+  moveQueue = []; doingMove = false;
+  explCells = []; explProg = 0;
+
+  if (!canvas) {
+    canvas = document.getElementById('gameCanvas');
+    canvas.width  = CW;
+    canvas.height = CW;
+    ctx = canvas.getContext('2d');
+    canvas.addEventListener('click', onCanvasClick);
+  }
+
+  updateHUD();
+  render(0);
+}
+
+/* ═══════════════════════════════════════════════
+   GAME LOGIC
+═══════════════════════════════════════════════ */
+function critMass(x, y) {
+  let n = 4;
+  if (x === 0 || x === GS-1) n--;
+  if (y === 0 || y === GS-1) n--;
+  return n;
+}
+
+function nbrs(x, y) {
+  return [[-1,0],[1,0],[0,-1],[0,1]]
+    .map(([dx,dy]) => [x+dx, y+dy])
+    .filter(([nx,ny]) => nx>=0 && nx<GS && ny>=0 && ny<GS);
+}
+
+function onCanvasClick(e) {
+  if (phase !== 'playing' || doingMove || turn !== myPid) return;
+  const r = canvas.getBoundingClientRect();
+  const sx = CW / r.width, sy = CW / r.height;
+  const gx = Math.floor((e.clientX - r.left) * sx / CS);
+  const gy = Math.floor((e.clientY - r.top)  * sy / CS);
+  if (gx < 0 || gx >= GS || gy < 0 || gy >= GS) return;
+  const cell = grid[gy][gx];
+  if (cell.owner !== null && cell.owner !== myPid) return; // can't click enemy cell
+  ch.publish('move', { x: gx, y: gy, pid: myPid });
+}
+
+/* ── move queue ── */
+function enqueueMove(x, y, pid) {
+  moveQueue.push({ x, y, pid });
+  if (!doingMove) processQueue();
+}
+
+async function processQueue() {
+  if (!moveQueue.length) { doingMove = false; return; }
+  doingMove = true;
+  const { x, y, pid } = moveQueue.shift();
+  await applyMove(x, y, pid);
+  processQueue();
+}
+
+async function applyMove(x, y, pid) {
+  grid[y][x].count++;
+  grid[y][x].owner = pid;
+
+  await runChain();
+
+  const w = checkWin();
+  if (w !== null) {
+    phase = 'over';
+    updateHUD();
+    await sleep(500);
+    showGameover(w);
+    return;
+  }
+
+  turn = turn === 1 ? 2 : 1;
+  updateHUD();
+}
+
+async function runChain() {
+  for (let wave = 0; wave < 500; wave++) {
+    // Find all cells at or past critical mass
+    const boom = [];
+    for (let y=0; y<GS; y++)
+      for (let x=0; x<GS; x++)
+        if (grid[y][x].count >= critMass(x,y))
+          boom.push({ x, y, owner: grid[y][x].owner });
+
+    if (!boom.length) break;
+
+    // Animate this wave
+    await animWave(boom);
+
+    // Apply explosions
+    boom.forEach(({x, y, owner}) => {
+      const cm = critMass(x,y);
+      grid[y][x].count -= cm;
+      if (grid[y][x].count <= 0) { grid[y][x].count = 0; grid[y][x].owner = null; }
+      nbrs(x,y).forEach(([nx,ny]) => {
+        grid[ny][nx].count++;
+        grid[ny][nx].owner = owner; // captured!
+      });
+    });
+  }
+  explCells = [];
+  render(0);
+}
+
+function animWave(cells) {
+  explCells = cells;
+  return new Promise(resolve => {
+    let t0 = null;
+    function step(ts) {
+      if (!t0) t0 = ts;
+      explProg = Math.min(1, (ts - t0) / ANIM_DUR);
+      render(ts);
+      if (explProg < 1) requestAnimationFrame(step);
+      else { explCells = []; explProg = 0; resolve(); }
+    }
+    requestAnimationFrame(step);
+  });
+}
+
+function checkWin() {
+  const owners = new Set();
+  let total = 0;
+  for (let y=0; y<GS; y++) for (let x=0; x<GS; x++) {
+    if (grid[y][x].owner) { owners.add(grid[y][x].owner); total++; }
+  }
+  // Win: only 1 owner remains, and at least 2 moves have been made
+  if (total > 1 && owners.size === 1) return [...owners][0];
+  return null;
+}
+
+/* ═══════════════════════════════════════════════
+   RENDERER
+═══════════════════════════════════════════════ */
+const ORB_POS = {
+  1: [[0,0]],
+  2: [[-0.24,0],[0.24,0]],
+  3: [[0,-0.22],[-0.22,0.16],[0.22,0.16]],
+};
+
+function render(ts) {
+  if (!ctx) return;
+  const now = ts || 0;
+
+  ctx.clearRect(0,0,CW,CW);
+  ctx.fillStyle = '#03030a';
+  ctx.fillRect(0,0,CW,CW);
+
+  const boomSet = new Set(explCells.map(c=>`${c.x},${c.y}`));
+
+  for (let y=0; y<GS; y++) {
+    for (let x=0; x<GS; x++) {
+      const cell = grid[y][x];
+      const px = x*CS, py = y*CS;
+      const cx = px+CS/2, cy = py+CS/2;
+      const boom = boomSet.has(`${x},${y}`);
+      const ec   = explCells.find(c=>c.x===x&&c.y===y);
+      const cm   = critMass(x,y);
+      const col  = ec ? COL[ec.owner] : COL[cell.owner];
+
+      /* ─ Cell bg tint ─ */
+      if (col) {
+        let a = cell.count / cm * 0.38;
+        if (boom) a = 0.5 + explProg * 0.5;
+        ctx.fillStyle = hexA(col, a);
+        ctx.fillRect(px+1,py+1,CS-2,CS-2);
+      }
+
+      /* ─ Exploding flash + rays ─ */
+      if (boom) {
+        // white flash
+        const flash = Math.sin(explProg * Math.PI) * 0.85;
+        ctx.fillStyle = `rgba(255,255,255,${flash})`;
+        ctx.fillRect(px+1,py+1,CS-2,CS-2);
+
+        // rays to neighbors
+        const rayLen = CS * 0.58 * explProg;
+        const rayAlpha = 0.9 * (1 - explProg);
+        ctx.lineWidth = 2.5;
+        nbrs(x,y).forEach(([nx,ny]) => {
+          const dx = nx-x, dy = ny-y;
+          ctx.strokeStyle = col ? hexA(col, rayAlpha) : `rgba(255,255,255,${rayAlpha})`;
+          ctx.shadowColor = col || '#fff';
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.lineTo(cx + dx*rayLen, cy + dy*rayLen);
+          ctx.stroke();
+        });
+        ctx.shadowBlur = 0;
+      }
+
+      /* ─ Orbs ─ */
+      if (cell.count > 0 && cell.owner && !boom) {
+        const tension = cell.count / cm;
+        const cnt = Math.min(cell.count, 3);
+        const pos = ORB_POS[cnt];
+        const wobble = Math.sin(now * 0.003 + x*1.7 + y*2.3) * (tension > 0.7 ? 1.5 : 0);
+
+        pos.forEach(([ox,oy]) => {
+          const ox2 = cx + ox*CS + (Math.cos(now*.002+x+y))*wobble;
+          const oy2 = cy + oy*CS + (Math.sin(now*.002+x+y))*wobble;
+          const r  = CS * (0.1 + tension*0.025);
+
+          // outer glow
+          const grd = ctx.createRadialGradient(ox2,oy2,0,ox2,oy2,r*3.5);
+          grd.addColorStop(0, hexA(COL[cell.owner], 0.45));
+          grd.addColorStop(1, hexA(COL[cell.owner], 0));
+          ctx.fillStyle = grd;
+          ctx.fillRect(ox2-r*3.5, oy2-r*3.5, r*7, r*7);
+
+          // orb core
+          ctx.beginPath();
+          ctx.arc(ox2, oy2, r, 0, Math.PI*2);
+          ctx.fillStyle = COL[cell.owner];
+          ctx.shadowColor = COL[cell.owner];
+          ctx.shadowBlur  = 8 + tension*14;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+
+          // specular
+          ctx.beginPath();
+          ctx.arc(ox2-r*.3, oy2-r*.35, r*.38, 0, Math.PI*2);
+          ctx.fillStyle = 'rgba(255,255,255,0.55)';
+          ctx.fill();
+        });
+
+        // danger pulse ring when near explosion
+        if (tension >= 0.75) {
+          const ring = (Math.sin(now*.01+x+y)+1)/2;
+          ctx.beginPath();
+          ctx.arc(cx,cy, CS*.42 + ring*4, 0, Math.PI*2);
+          ctx.strokeStyle = hexA(COL[cell.owner], 0.2+ring*0.3);
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+      }
+
+      /* ─ Grid lines ─ */
+      ctx.strokeStyle = '#0a0a18';
+      ctx.lineWidth = 0.5;
+      ctx.strokeRect(px,py,CS,CS);
+    }
+  }
+
+  /* ─ Border highlights between territories ─ */
+  ctx.lineWidth = 1.5;
+  for (let y=0; y<GS; y++) {
+    for (let x=0; x<GS; x++) {
+      const c = grid[y][x]; if (!c.owner) continue;
+      const px=x*CS, py=y*CS;
+      if (x+1<GS && grid[y][x+1].owner !== c.owner) {
+        ctx.strokeStyle = hexA(COL[c.owner], 0.6);
+        ctx.shadowColor = COL[c.owner]; ctx.shadowBlur = 4;
+        ctx.beginPath(); ctx.moveTo(px+CS,py+1); ctx.lineTo(px+CS,py+CS-1); ctx.stroke();
+      }
+      if (y+1<GS && grid[y+1][x].owner !== c.owner) {
+        ctx.strokeStyle = hexA(COL[c.owner], 0.6);
+        ctx.shadowColor = COL[c.owner]; ctx.shadowBlur = 4;
+        ctx.beginPath(); ctx.moveTo(px+1,py+CS); ctx.lineTo(px+CS-1,py+CS); ctx.stroke();
+      }
+    }
+  }
+  ctx.shadowBlur = 0;
+}
+
+/* ═══════════════════════════════════════════════
+   HUD
+═══════════════════════════════════════════════ */
+function updateHUD() {
+  let o1=0, o2=0;
+  for (let y=0; y<GS; y++) for (let x=0; x<GS; x++) {
+    const c=grid[y][x];
+    if (c.owner===1) o1+=c.count;
+    if (c.owner===2) o2+=c.count;
+  }
+  document.getElementById('p1name').textContent = pNames[1];
+  document.getElementById('p2name').textContent = pNames[2];
+  document.getElementById('p1orbs').textContent = `${o1} orbs`;
+  document.getElementById('p2orbs').textContent = `${o2} orbs`;
+
+  const tn = document.getElementById('turnName');
+  tn.textContent = pNames[turn];
+  tn.style.color  = COL[turn];
+
+  const mine = turn === myPid;
+  document.getElementById('gFoot').textContent =
+    mine ? '▸ YOUR TURN — CLICK ANY EMPTY OR OWN CELL'
+         : `WAITING FOR ${pNames[turn === 1 ? 1 : 2]}...`;
+}
+
+/* ═══════════════════════════════════════════════
+   GAMEOVER
+═══════════════════════════════════════════════ */
+function showGameover(winPid) {
+  show('gameover');
+  const isWin = winPid === myPid;
+  const gt = document.getElementById('goTitle');
+  gt.textContent = isWin ? 'VICTORY' : 'DEFEAT';
+  gt.style.color  = COL[winPid];
+  gt.style.textShadow = `0 0 40px ${COL[winPid]}, 0 0 80px ${hexA(COL[winPid],.3)}`;
+  document.getElementById('goWinner').textContent = pNames[winPid];
+  document.getElementById('goWinner').style.color = COL[winPid];
+}
+
+function requestRematch() {
+  if (ch) ch.publish('rematch', {});
+}
+
+function goMenu() {
+  leaveRoom();
+  show('menu');
+}
+
+/* ═══════════════════════════════════════════════
+   MISC
+═══════════════════════════════════════════════ */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Restore key on reload
+window.addEventListener('load', () => {
+  const k = sessionStorage.getItem('ablyKey');
+  if (k) { document.getElementById('ablyKeyInput').value = k; connectAbly(); }
+});
+
+// Enter key shortcuts
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const on = id => document.getElementById(id).classList.contains('on');
+  if (on('setup')) connectAbly();
+  else if (on('menu')) {
+    const code = document.getElementById('codeInput').value.trim();
+    if (code) joinRoom(); else createRoom();
+  }
+});
+</script>
+</body>
+</html>
